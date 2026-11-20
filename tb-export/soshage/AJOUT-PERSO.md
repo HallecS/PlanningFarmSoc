@@ -47,7 +47,9 @@ La page EN peut être vide ou montrer d'anciennes données (ex. Caris SP : skill
 - [ ] Écrire `tw-translations/<n°>.json` (`charId`, `trait`, `skills` non traduits, `keywords` propres au perso).
       `traits.ps1` et `skills.ps1` l'utilisent automatiquement (page zh-tw, images zh-tw si absentes en global) ;
       tout est marqué « traduction non officielle » dans la fiche.
-- [ ] Quand le perso sort en global : supprimer `tw-translations/<n°>.json` et reprendre la procédure normale.
+- [ ] Quand le perso sort en global, **vérifier d'abord que la page EN a son vrai kit** (même skills que zh-tw, trait présent) :
+      déplacer `tw-translations/<n°>.json` dans `tw-translations/archive/`, remplacer `pages/<n°>.html` par la page EN à jour,
+      retirer `"server":"CN"`, reprendre tags et sprite globaux, puis la procédure normale (étapes 3 à 6).
 
 ## 5. Reconstruire les fichiers publiés
 - [ ] `build-legendaires.ps1` → traits + icônes de trait dans `legendaires.js` (contrôle avant remplacement).
