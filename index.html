@@ -631,7 +631,7 @@ const I18N = {
     tier_title: "Classement des légendaires", tier_unranked: "Non classés", tier_drop: "Dépose des persos ici", tier_tap: "Touche une rangée (son nom ou un espace libre) pour y placer ce perso.",
     tier_add: "Ajouter un niveau", tier_del: "Retirer le dernier niveau", tier_del_t: "Le dernier niveau doit être vide pour être retiré",
     tier_missing: "Les sprites des persos ne sont pas disponibles dans cette copie de la page.", tier_chip: "Tier {t}",
-    tier_search: "Chercher un perso…", card_owned: "Possédé", card_stars: "Étoiles", card_close: "Fermer la fiche", card_fold: "Replier le détail", card_unfold: "Afficher le détail",
+    tier_search: "Chercher un perso ou un tag…", card_owned: "Possédé", card_stars: "Étoiles", card_close: "Fermer la fiche", card_fold: "Replier le détail", card_unfold: "Afficher le détail",
     brush_stars: "Atteint", brush_min: "Minimum", brush_bonus: "Bonus",
     tab_trait: "Trait", tab_skills: "Skills", sk_basic: "Attaque de base", sk_default: "Skill par défaut", sk_rank: "Rang {n}", sk_choice: "au choix", sk_or: "ou",
     sk_kind_1: "Attaque de base", sk_kind_2: "Réaction", sk_kind_5: "Skill de classe", sk_range: "Portée {a}–{b}", sk_cd: "Recharge {n}", sk_none: "Skills pas encore récupérés pour ce perso.",
@@ -721,7 +721,7 @@ const I18N = {
     tier_title: "Legendary ranking", tier_unranked: "Unranked", tier_drop: "Drop characters here", tier_tap: "Tap a row (its name or an empty spot) to place this character there.",
     tier_add: "Add a tier", tier_del: "Remove last tier", tier_del_t: "The last tier must be empty to be removed",
     tier_missing: "Character sprites aren't available in this copy of the page.", tier_chip: "Tier {t}",
-    tier_search: "Search a character…", card_owned: "Owned", card_stars: "Stars", card_close: "Close the sheet", card_fold: "Hide details", card_unfold: "Show details",
+    tier_search: "Search a character or tag…", card_owned: "Owned", card_stars: "Stars", card_close: "Close the sheet", card_fold: "Hide details", card_unfold: "Show details",
     brush_stars: "Reached", brush_min: "Minimum", brush_bonus: "Bonus",
     tab_trait: "Trait", tab_skills: "Skills", sk_basic: "Basic attack", sk_default: "Default skill", sk_rank: "Rank {n}", sk_choice: "pick one", sk_or: "or",
     sk_kind_1: "Basic", sk_kind_2: "Reaction Skill", sk_kind_5: "Class Skill", sk_range: "Range {a}–{b}", sk_cd: "CD {n}", sk_none: "Skills not fetched yet for this character.",
@@ -1711,7 +1711,14 @@ function renderTier() {
   if (!LEG.chars.length) { board.innerHTML = `<div class="empty">${esc(t("tier_missing"))}</div>`; return; }
   const ranked = new Set(state.tiers.flatMap(r => r.ids));
   const q = nameKey(tierQuery);
-  const show = c => !q || nameKey(c.name).includes(q);
+  // Recherche : nom (avec alias / « SP ») ou mots trouvés dans le nom et les tags (« papal alacrity », « vipera papal »).
+  const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const qWords = fold(tierQuery).split(/\s+/).filter(Boolean);
+  const show = c => {
+    if (!q || nameKey(c.name).includes(q)) return true;
+    const hay = fold([c.name, ...(c.tags || [])].join(" | "));
+    return qWords.every(w => hay.includes(w));
+  };
   const rows = state.tiers.map(r => {
     const tiles = r.ids.map(id => LEG_BY_ID.get(id)).filter(Boolean).filter(show).map(tierTile).join("");
     return `<div class="tier-row" data-tier="${esc(r.id)}"><div class="tier-label">${esc(r.name)}</div>
