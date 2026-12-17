@@ -1,4 +1,5 @@
 <title>Planning de farm SoC</title>
+<meta name="claude:search" content="Planificateur de farm de fragments pour le jeu Sword of Convallaria : file de priorité, Gantt des slots de farm, historique, bannières et events Memories. Une tier list des personnages légendaires ouvre leur fiche avec étoiles, trait, skills et définitions des mots-clés. Interface sombre ou claire, en français ou en anglais, utilisable sur téléphone.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Spectral+SC:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -1050,12 +1051,18 @@ function renderGantt(plan) {
   let lanes = "";
   for (let s = 0; s < nSlots; s++) {
     let bars = "";
-    state.history.forEach(h => (h.segs || []).forEach(g => {
-      if (g.slot !== s) return;
-      const a = Math.max(toDay(g.start), from), b = toDay(g.end);
+    // Passages terminés : ceux d'un même perso qui se suivent sur ce slot (étoile suivante, ligne bonus…) forment une seule barre
+    const done = [];
+    state.history.forEach(h => (h.segs || []).forEach(g => { if (g.slot === s) done.push({ name: h.name, k: nameKey(h.name), a: toDay(g.start), b: toDay(g.end) }); }));
+    done.sort((p, q) => p.a - q.a);
+    const merged = [];
+    done.forEach(d => { const m = merged[merged.length - 1];
+      if (m && m.k === d.k && d.a <= m.b + 1) m.b = Math.max(m.b, d.b); else merged.push({ ...d }); });
+    merged.forEach(g => {
+      const a = Math.max(g.a, from), b = g.b;
       if (b < a) return;
-      bars += `<div class="bar past" style="left:${x(a)}px;width:${(b - a + 1) * px}px" title="${esc(t("g_done", { name: h.name, a: fmt(toDay(g.start)), b: fmt(b) }))}">${esc(h.name)} <small>✓</small></div>`;
-    }));
+      bars += `<div class="bar past" style="left:${x(a)}px;width:${(b - a + 1) * px}px" title="${esc(t("g_done", { name: g.name, a: fmt(g.a), b: fmt(b) }))}">${esc(g.name)} <small>✓</small></div>`;
+    });
     (state.past || []).forEach(g => {
       if (g.slot !== s) return;
       const a = Math.max(toDay(g.start), from), b = toDay(g.end);
@@ -1944,7 +1951,29 @@ function scheduleSave() {
   }, 700);
 }
 
-function commit(fullRender = true) { render(fullRender); scheduleSave(); }
+/* Jours farmés dont la ligne n'existe plus (ligne supprimée, ou recréée par erreur) : ils ont vraiment été farmés,
+   on les range dans l'Historique. Collés à un passage du même perso sur le même slot, ils le prolongent ;
+   sinon ils forment un nouveau passage. Renvoie true si quelque chose a changé. */
+function archiveOrphans() {
+  const ids = new Set(state.chars.map(c => c.id));
+  const orphans = (state.past || []).filter(g => !ids.has(g.id));
+  if (!orphans.length) return false;
+  state.past = state.past.filter(g => ids.has(g.id));
+  orphans.sort((a, b) => a.start.localeCompare(b.start)).forEach(g => {
+    const k = nameKey(g.name || ""), s = toDay(g.start), e = toDay(g.end);
+    const h = state.history.find(h => nameKey(h.name) === k && (h.segs || []).some(x => x.slot === g.slot &&
+      (toDay(x.end) === s - 1 || toDay(x.start) === e + 1)));
+    const seg = { slot: g.slot, start: g.start, end: g.end };
+    if (h) {
+      h.segs.push(seg); h.segs.sort((a, b) => a.start.localeCompare(b.start));
+      h.start = h.segs[0].start; h.end = h.segs.reduce((m, x) => (x.end > m ? x.end : m), h.segs[0].end);
+    } else {
+      state.history.push({ id: uid(), char: { id: g.id, name: g.name }, name: g.name, star: null, start: g.start, end: g.end, segs: [seg], mode: "auto" });
+    }
+  });
+  return true;
+}
+function commit(fullRender = true) { archiveOrphans(); render(fullRender); scheduleSave(); }
 
 function load(data) {
   if (!data) return false;
@@ -1974,7 +2003,8 @@ function load(data) {
 function loadAndRender(data) {
   const migrated = load(data);
   ganttKey = "";   // données (re)chargées : on recale le Gantt sur aujourd'hui
-  const gained = applyProgress();
+  const orphans = archiveOrphans();
+  const gained = applyProgress() || orphans;
   const moved = autoArchive();
   render();
   if (migrated || gained || moved) scheduleSave();
