@@ -208,6 +208,12 @@ ol.start { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
 .lrow input[type=text], .lrow input[type=date] { width: 100%; box-sizing: border-box; }
 .chip.auto { color: var(--muted); } .chip.manuel { color: var(--brass); } .chip.hit { color: var(--brass); } .chip.now { color: var(--ok); }
 .bar.past { background: var(--muted); opacity: .55; }
+/* repère « étoile atteinte » : étiquette au-dessus de la barre + trait fin à travers elle, au jour du palier */
+.lane .up { position: absolute; top: 0; transform: translateX(-50%); z-index: 3; font-family: var(--font-data); font-size: .6rem; line-height: 13px;
+  font-weight: 600; color: var(--brass); white-space: nowrap; cursor: default; }
+.lane .up::after { content: ""; position: absolute; left: 50%; top: 13px; height: 27px; border-left: 2px solid var(--star-got); transform: translateX(-1px); pointer-events: none; }
+.lane .up.fut { opacity: .75; }
+.lane .up.fut::after { border-left-style: dotted; }
 .bar.farmed { opacity: .5; border-radius: 5px 0 0 5px;background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(255,255,255,.18) 5px 7px); }
 .help { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 8px; }
 .help > div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0; }
@@ -660,6 +666,7 @@ const I18N = {
     r_off: "Désactivé : non planifié", r_max: "Déjà au max", r_release: "sortie {d}", r_noroom: "pas de place dans le planning",
     r_sessions: "{n} sessions", r_slot: "slot {n}", r_frag: "{n} frag.", r_late: "retard",
     g_today: "Aujourd'hui", g_simulated: "simulé", g_now: "auj.", g_mem_default: "Event Memories", g_shards_x2: "fragments ×2",
+    g_up: "{name} : {s}★ atteinte le {d}", g_up_fut: "{name} : {s}★ prévue le {d}",
     g_done: "{name} (terminé) : {a} → {b}", g_farmed: "{name} : farmé du {a} au {b} (fragments déjà ajoutés)",
     g_idle: "Slot {s} libre : {a} → {b}, {n} j", g_free: "libre · {n} j", g_slot: "Slot {n}", g_session: " (session {k}/{n})",
     g_tip: "{name}{sess} : {s}★ → {m}★, {a} → {b}, {len} j.\nSession : {g} fragments à faire (restant au début : {before}, après : {after}).\nTotal ligne {n} fragments, fin {end}",
@@ -749,6 +756,7 @@ const I18N = {
     r_off: "Disabled: not planned", r_max: "Already maxed", r_release: "release {d}", r_noroom: "no room in the plan",
     r_sessions: "{n} sessions", r_slot: "slot {n}", r_frag: "{n} shards", r_late: "late",
     g_today: "Today", g_simulated: "simulated", g_now: "today", g_mem_default: "Memories event", g_shards_x2: "shards ×2",
+    g_up: "{name}: reached {s}★ on {d}", g_up_fut: "{name}: {s}★ expected on {d}",
     g_done: "{name} (done): {a} → {b}", g_farmed: "{name}: farmed {a} → {b} (shards already added)",
     g_idle: "Slot {s} free: {a} → {b}, {n} d", g_free: "free · {n} d", g_slot: "Slot {n}", g_session: " (session {k}/{n})",
     g_tip: "{name}{sess}: {s}★ → {m}★, {a} → {b}, {len} d.\nSession: {g} shards to farm (left at start: {before}, after: {after}).\nLine total {n} shards, ends {end}",
@@ -830,6 +838,25 @@ function boostDays(st) {
 }
 
 const sortedBanners = () => [...state.banners].filter(b => b.date).sort((a, b) => a.date.localeCompare(b.date));
+
+/* Jours où une ligne passe une étoile, en ajoutant le gain de chaque jour farmé (×2 pendant un event Memories).
+   days = numéros de jours triés ; le bonus ne compte que sur la dernière étoile visée (comme need). → [{d, s}] */
+function starUps(c, days, boost, rate) {
+  const max = Math.min(5, Math.max(1, Number(c.maxStar) || 1));
+  let st = Math.min(5, Math.max(1, Number(c.star) || 1)), sh = Number(c.shards) || 0;
+  const bonus = Math.min(Number(c.bonus) || 0, COST[max] || 0), out = [];
+  for (const d of days) {
+    if (st >= max) break;
+    sh += boost.has(d) ? rate * 2 : rate;
+    while (st < max) {
+      const cost = COST[st + 1] - (st + 1 === max ? bonus : 0);
+      if (sh < cost) break;
+      sh -= cost; st++; out.push({ d, s: st });
+    }
+  }
+  return out;
+}
+const segDays = (segs, upTo = Infinity) => segs.flatMap(g => { const a = []; for (let d = g.start; d <= Math.min(g.end, upTo); d++) a.push(d); return a; }).sort((p, q) => p - q);
 
 function need(c) {
   const max = Math.min(5, Math.max(1, Number(c.maxStar) || 1));
@@ -972,6 +999,9 @@ function applyProgress(today = toDay(todayIso())) {
       else state.past.push({ id: p.c.id, name: p.c.name, slot: g.slot, start: toIso(g.start), end: toIso(e) });
     });
     if (!got) return;
+    // Jour de chaque étoile gagnée, gardé sur la ligne (et dans l'Historique) pour les repères du Gantt
+    const ups = starUps(p.c, segDays(p.segs, last), boost, rate);
+    if (ups.length) p.c.ups = (p.c.ups || []).concat(ups.map(u => ({ d: toIso(u.d), s: u.s })));
     p.c.shards = (Number(p.c.shards) || 0) + Math.round(Math.min(got, p.n));
     // Étoile gagnée (même sur une ligne enchaînée ou bonus) : elle est atteinte, la fiche de la tier list suit
     if (promote(p.c)) { p.c.reached = p.c.star; syncOwnedFromLine(p.c, false, true); }
@@ -1060,11 +1090,23 @@ function renderGantt(plan) {
   });
 
   let lanes = "";
+  // Repères « étoile atteinte » : au-dessus de la barre, au jour du palier (passé : jour réel ; à venir : prévision)
+  const gBoost = boostDays(state), gRate = Math.max(0.1, Number(state.rate) || 3);
+  const upMark = (d, s, name, future) => d < from || d > to ? "" :
+    `<span class="up${future ? " fut" : ""}" style="left:${x(d) + px}px" title="${esc(t(future ? "g_up_fut" : "g_up", { name, s, d: fmt(d) }))}">${s}★</span>`;
   for (let s = 0; s < nSlots; s++) {
-    let bars = "";
+    let bars = "", marks = "";
     // Passages terminés : ceux d'un même perso qui se suivent sur ce slot (étoile suivante, ligne bonus…) forment une seule barre
     const done = [];
-    state.history.forEach(h => (h.segs || []).forEach(g => { if (g.slot === s) done.push({ name: h.name, k: nameKey(h.name), a: toDay(g.start), b: toDay(g.end) }); }));
+    state.history.forEach(h => {
+      const segs = (h.segs || []).filter(g => g.slot === s); if (!segs.length) return;
+      segs.forEach(g => done.push({ name: h.name, k: nameKey(h.name), a: toDay(g.start), b: toDay(g.end) }));
+      // Étoiles de ce passage : jours notés pendant le farm, sinon son étoile finale au dernier jour
+      const inSlot = d => segs.some(g => d >= toDay(g.start) && d <= toDay(g.end));
+      const ups = (h.char?.ups || []).map(u => ({ d: toDay(u.d), s: u.s })).filter(u => inSlot(u.d));
+      if (ups.length) ups.forEach(u => { marks += upMark(u.d, u.s, h.name); });
+      else if (h.star && inSlot(toDay(h.end))) marks += upMark(toDay(h.end), h.star, h.name);
+    });
     done.sort((p, q) => p.a - q.a);
     const merged = [];
     done.forEach(d => { const m = merged[merged.length - 1];
@@ -1079,6 +1121,8 @@ function renderGantt(plan) {
       const a = Math.max(toDay(g.start), from), b = toDay(g.end);
       if (b < a) return;
       bars += `<div class="bar s${colorOf(g.name || g.id)} farmed" style="left:${x(a)}px;width:${(b - a + 1) * px}px" title="${esc(t("g_farmed", { name: g.name, a: fmt(toDay(g.start)), b: fmt(b) }))}">${esc(g.name)}</div>`;
+      const line = state.chars.find(c => c.id === g.id);
+      (line?.ups || []).forEach(u => { const d = toDay(u.d); if (d >= toDay(g.start) && d <= b) marks += upMark(d, u.s, g.name); });
     });
     plan.idle.filter(g => g.slot === s).forEach(g => {
       const len = g.end - g.start + 1;
@@ -1093,7 +1137,12 @@ function renderGantt(plan) {
         g: gain, before, after: Math.max(0, before - gain), n: Math.round(p.n), end: fmt(p.end) });
       bars += `<div class="bar s${colorOf(p.c.name || p.c.id)}${p.late ? " late" : ""}" style="left:${x(g.start)}px;width:${len * px}px" title="${esc(tip)}">${esc(p.c.name || t("unnamed"))} <small>${p.segs.length > 1 ? (k + 1) + "/" + p.segs.length + " · " : p.c.star + "→" + p.c.maxStar + "★ · "}${len} ${D}</small></div>`;
     }));
-    lanes += `<div class="lane"><span class="lane-label">${t("g_slot", { n: s + 1 })}</span>${bars}</div>`;
+    // Étoiles prévues des lignes à venir (repère sur le slot du jour où le palier tombe)
+    active.forEach(p => starUps(p.c, segDays(p.segs), gBoost, gRate).forEach(u => {
+      const g = p.segs.find(g => u.d >= g.start && u.d <= g.end);
+      if (g && g.slot === s) marks += upMark(u.d, u.s, p.c.name, true);
+    }));
+    lanes += `<div class="lane"><span class="lane-label">${t("g_slot", { n: s + 1 })}</span>${bars}${marks}</div>`;
   }
 
   $("gantt").style.width = W + "px";
